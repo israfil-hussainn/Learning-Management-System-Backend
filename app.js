@@ -12,10 +12,22 @@ import reviewRouter from "./routers/review.router.js"
 import commentRouter from "./routers/comment.router.js"
 
 const app = express();
-  
+
+const allowedOrigins = [
+  'http://localhost:5173',
+  'https://learn-all.netlify.app',
+  'https://698b28061cb09d00080265e8--learn-all.netlify.app'
+];
+
 app.use(cors({
-  origin: 'https://learn-all.netlify.app/',  // frontend origin,
-  credentials: true                 
+  origin: function (origin, callback) {
+    if (!origin || allowedOrigins.includes(origin)) {
+      callback(null, true);
+    } else {
+      callback(new Error('Not allowed by CORS'));
+    }
+  },
+  credentials: true
 }));
 
 app.use(express.json());
