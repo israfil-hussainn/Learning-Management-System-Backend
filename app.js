@@ -12,11 +12,9 @@ import reviewRouter from "./routers/review.router.js"
 import commentRouter from "./routers/comment.router.js"
 
 const app = express();
-  // origin: 'http://localhost:5173',  // frontend origin
-  // origin:'https://pseudoancestrally-venereal-marnie.ngrok-free.dev',
   
 app.use(cors({
-  origin: 'http://localhost:5173',  // frontend origin,
+  origin: 'https://learn-all.netlify.app/',  // frontend origin,
   credentials: true                 
 }));
 
