@@ -13,20 +13,14 @@ import commentRouter from "./routers/comment.router.js"
 
 const app = express();
 
-const allowedOrigins = [
+app.set("trust proxy", 1);
+
+app.use(cors({
+  origin: [
   'http://localhost:5173',
   'https://learn-all.netlify.app',
   'https://698b28061cb09d00080265e8--learn-all.netlify.app'
-];
-
-app.use(cors({
-  origin: function (origin, callback) {
-    if (!origin || allowedOrigins.includes(origin)) {
-      callback(null, true);
-    } else {
-      callback(new Error('Not allowed by CORS'));
-    }
-  },
+  ],
   credentials: true
 }));
 

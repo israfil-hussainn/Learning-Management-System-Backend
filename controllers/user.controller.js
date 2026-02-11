@@ -15,9 +15,8 @@ import Course from "../models/course.model.js";
 const cookieOption = {
   maxAge: 48 * 60 * 60 * 1000,
   httpOnly: true,
-   secure: true,
-    sameSite: "none",
-
+  secure: true,
+  sameSite: "none",
 };
 
 //================SIGNUP OR CREATE USER================//
