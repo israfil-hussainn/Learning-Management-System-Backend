@@ -15,6 +15,9 @@ import Course from "../models/course.model.js";
 const cookieOption = {
   maxAge: 48 * 60 * 60 * 1000,
   httpOnly: true,
+   secure: true,
+    sameSite: "none",
+
 };
 
 //================SIGNUP OR CREATE USER================//
@@ -57,7 +60,7 @@ export const createUser = wrapAsyncMiddleware(async (req, res) => {
   const token = newUser.jwtToken();
   res.cookie("token", token, cookieOption);
 
-   // ## Right Now we can not use this 
+   // ## Right Now we cant use this 
   // SignupCompleteMessage(newUser.name, newUser.email);
 
   // set password as undefine
@@ -67,6 +70,7 @@ export const createUser = wrapAsyncMiddleware(async (req, res) => {
     success: true,
     message: "Now you are Succesfully registered",
     user: newUser,
+    token
   });
 });
 
@@ -112,6 +116,7 @@ export const Login = wrapAsyncMiddleware(async (req, res) => {
     success: true,
     message: "logged in Successfuly",
     user: checklogin,
+    token
   });
 });
 
