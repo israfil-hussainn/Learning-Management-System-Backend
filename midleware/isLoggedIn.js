@@ -2,7 +2,11 @@ import jwt from "jsonwebtoken";
 
 export const isLoggedIn = async (req, res, next) => {
   try {
-    const token = req.cookies?.token || null;
+    // Accept token from cookie (same-origin) or Authorization header (cross-origin / SPA)
+    let token = req.cookies?.token || null;
+    if (!token && req.headers.authorization?.startsWith("Bearer ")) {
+      token = req.headers.authorization.split(" ")[1];
+    }
 
     if (!token) {
       return res.status(401).json({
