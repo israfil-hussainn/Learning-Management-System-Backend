@@ -15,8 +15,10 @@ import Course from "../models/course.model.js";
 const cookieOption = {
   maxAge: 48 * 60 * 60 * 1000,
   httpOnly: true,
-  secure: true,
-  sameSite: "none",
+  // If you're on http://localhost, secure cookies won't be stored/sent.
+  // Keep it secure on production (https).
+  secure: process.env.NODE_ENV === "production",
+  sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
 };
 
 //================SIGNUP OR CREATE USER================//

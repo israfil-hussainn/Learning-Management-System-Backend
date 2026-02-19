@@ -21,10 +21,10 @@ import { authorizeRoles } from "../midleware/checkRole.js";
 const router = Router();
 
 //Get all course route
-router.get("/viewCourse", isLoggedIn, viewCourse);
+router.get("/viewCourse", viewCourse);
 
 //Get single course route
-router.post("/viewCourse/:courseId", isLoggedIn, ViewSingleCourse);
+router.post("/viewCourse/:courseId", ViewSingleCourse);
 
 //Create a course
 router.post(
