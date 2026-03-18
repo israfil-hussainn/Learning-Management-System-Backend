@@ -40,15 +40,18 @@ const userSchema = new Schema(
     mobileNumber: String,
     forgotPasswordToken: String,
     forgotPasswordExpiry: Date,
+
+    // Email verification (for students/regular signup)
+    isEmailVerified: {
+      type: Boolean,
+      default: true, // keep existing users working; new signups set this to false
+    },
+    emailVerificationToken: String,
+    emailVerificationExpiry: Date,
     //For Teachers 
     teacherExperience: { type: Number },
     teacherBio: { type: String},
     teacherSubjects: {type: String},
-    isVerified: {
-      type: String,
-      enum: ["not verified", "verified"],
-      default: "not verified",
-    },
   },
   { timestamps: true }
 );
@@ -97,9 +100,22 @@ userSchema.methods.generatePasswordResetToken = function () {
     .update(resetToken)
     .digest("hex");
 
-  this.forgotPasswordExpiry = Date.now() + 15 * 60 * 1000; 
+  this.forgotPasswordExpiry = Date.now() + 15 * 60 * 1000;
 
   return resetToken;
+};
+
+userSchema.methods.generateEmailVerificationToken = function () {
+  const token = crypto.randomBytes(20).toString("hex");
+
+  this.emailVerificationToken = crypto
+    .createHash("sha256")
+    .update(token)
+    .digest("hex");
+
+  this.emailVerificationExpiry = Date.now() + 30 * 60 * 1000;
+
+  return token;
 };
 
 const User = model("User", userSchema);

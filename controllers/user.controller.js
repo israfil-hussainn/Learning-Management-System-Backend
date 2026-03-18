@@ -10,6 +10,11 @@ const client = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 import cloudinary from "cloudinary";
 import fs from "fs/promises";
 import Course from "../models/course.model.js";
+import {
+  EmailVerificationMessage,
+  ForgotPasswordMessage,
+  SignupCompleteMessage,
+} from "../utils/messgae.js";
 
 //cookie Options
 const cookieOption = {
@@ -54,24 +59,23 @@ export const createUser = wrapAsyncMiddleware(async (req, res) => {
     });
   }
 
-  //to save in database
-  const newUser = new User({ name, email, password });
+  // Save user (but require email verification before login)
+  const newUser = new User({ name, email, password, isEmailVerified: false });
+
+  const verificationToken = newUser.generateEmailVerificationToken();
   await newUser.save();
 
-  const token = newUser.jwtToken();
-  res.cookie("token", token, cookieOption);
+  const verifyUrl = `${process.env.FRONTEND_URL}/verify-email/${verificationToken}`;
+  EmailVerificationMessage(newUser.name, newUser.email, verifyUrl);
 
-   // ## Right Now we cant use this 
-  // SignupCompleteMessage(newUser.name, newUser.email);
-
-  // set password as undefine
+  // set password as undefined
   newUser.password = undefined;
 
   return res.status(201).json({
     success: true,
-    message: "Now you are Succesfully registered",
+    message: "Verification email sent. Please verify your email to login.",
     user: newUser,
-    token
+    verificationRequired: true,
   });
 });
 
@@ -103,6 +107,13 @@ export const Login = wrapAsyncMiddleware(async (req, res) => {
     return res.status(401).json({
       success: false,
       message: "Check password again",
+    });
+  }
+
+  if (checklogin.isEmailVerified === false) {
+    return res.status(403).json({
+      success: false,
+      message: "Please verify your email before logging in.",
     });
   }
 
@@ -146,7 +157,16 @@ export const googleLogin = async (req, res) => {
         email,
         googleId: sub,
         avatar: { secure_url: picture },
+        isEmailVerified: true,
       });
+    }
+
+    // Google accounts are considered verified
+    if (user.isEmailVerified === false) {
+      user.isEmailVerified = true;
+      user.emailVerificationToken = undefined;
+      user.emailVerificationExpiry = undefined;
+      await user.save({ validateBeforeSave: false });
     }
 
     const jwtToken = user.jwtToken();
@@ -157,6 +177,7 @@ export const googleLogin = async (req, res) => {
       success: true,
       message: "Google login successful",
       user,
+      token: jwtToken,
     });
   } catch (error) {
     console.error("Google Login Error:", error);
@@ -328,6 +349,80 @@ export const DeleteUser = wrapAsyncMiddleware(async (req, res) => {
   });
 });
 
+//=====================Email Verification===================//
+export const verifyEmail = wrapAsyncMiddleware(async (req, res) => {
+  const { token } = req.params || {};
+
+  if (!token) {
+    return res.status(400).json({ success: false, message: "Token is required" });
+  }
+
+  const emailVerificationToken = crypto
+    .createHash("sha256")
+    .update(token)
+    .digest("hex");
+
+  const user = await User.findOne({
+    emailVerificationToken,
+    emailVerificationExpiry: { $gt: Date.now() },
+  });
+
+  if (!user) {
+    return res
+      .status(400)
+      .json({ success: false, message: "Token is invalid or expired" });
+  }
+
+  user.isEmailVerified = true;
+  user.emailVerificationToken = undefined;
+  user.emailVerificationExpiry = undefined;
+  await user.save({ validateBeforeSave: false });
+
+  // optional welcome email
+  SignupCompleteMessage(user.name, user.email);
+
+  // Auto-login: return JWT so frontend can store it
+  const jwtToken = user.jwtToken();
+  res.cookie("token", jwtToken, cookieOption);
+
+  user.password = undefined;
+
+  return res.status(200).json({
+    success: true,
+    message: "Email verified successfully",
+    user,
+    token: jwtToken,
+  });
+});
+
+export const resendVerificationEmail = wrapAsyncMiddleware(async (req, res) => {
+  const { email } = req.body || {};
+
+  if (!email) {
+    return res.status(400).json({ success: false, message: "Email is required" });
+  }
+
+  const user = await User.findOne({ email });
+  if (!user) {
+    return res.status(400).json({ success: false, message: "Email not registered" });
+  }
+
+  if (user.isEmailVerified !== false) {
+    return res.status(200).json({ success: true, message: "Email already verified" });
+  }
+
+  const verificationToken = user.generateEmailVerificationToken();
+  await user.save({ validateBeforeSave: false });
+
+  const verifyUrl = `${process.env.FRONTEND_URL}/verify-email/${verificationToken}`;
+  EmailVerificationMessage(user.name, user.email, verifyUrl);
+
+  return res.status(200).json({
+    success: true,
+    message: "Verification email resent",
+  });
+});
+
 //=====================Forgot Password===================//
 export const forgotPassword = wrapAsyncMiddleware(async (req, res) => {
   const { email } = req.body || {};
@@ -354,14 +449,18 @@ export const forgotPassword = wrapAsyncMiddleware(async (req, res) => {
 
   const resetPasswordUrl = `${process.env.FRONTEND_URL}/reset-password-verification/${resetToken}`;
 
-  // ##Right mow we cannot use this
-  // ForgotPasswordMessage(user.name, email, resetPasswordUrl);
+  ForgotPasswordMessage(user.name, email, resetPasswordUrl);
 
-  return res.status(200).json({
+  const payload = {
     success: true,
-    message: "Reset link generated",
-    resetPasswordUrl,
-  });
+    message: "Password reset link sent to your email.",
+  };
+
+  if (process.env.NODE_ENV !== "production") {
+    payload.resetPasswordUrl = resetPasswordUrl;
+  }
+
+  return res.status(200).json(payload);
 });
 
 //=====================Reset Password===================//

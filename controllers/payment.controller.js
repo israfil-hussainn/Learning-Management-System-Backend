@@ -3,6 +3,7 @@ import {instance} from "../server.js"
 import Order from "../models/payment.model.js"
 import Course from "../models/course.model.js"
 import crypto from "crypto";
+import { CoursePurchaseSuccessMessage } from "../utils/messgae.js";
 
 export const createOrder = wrapAsyncMiddleware(async (req, res) => {
   const { courseId } = req.body
@@ -66,15 +67,44 @@ export const verifyPayment = wrapAsyncMiddleware(async (req, res) => {
   }
 
   // 2. Order find karo
-  const order = await Order.findOne({ orderId });
+  const order = await Order.findOne({ orderId })
+    .populate("course")
+    .populate("user", "name email");
+
   if (!order) {
     return res.status(404).json({ success: false, message: "Order not found" });
   }
+
+  const wasAlreadySuccess = String(order.status).toUpperCase() === "SUCCESS";
 
   // 3. Order update karo
   order.status = "SUCCESS";
   order.paymentId = paymentId;
   await order.save();
+
+  // 4. Purchase success email (send only once)
+  if (!wasAlreadySuccess) {
+    const user = order.user;
+    const course = order.course;
+
+    if (user?.email) {
+      const courseUrl = course?._id
+        ? `${process.env.FRONTEND_URL}/home/courses/view/${course._id}`
+        : undefined;
+
+      CoursePurchaseSuccessMessage({
+        name: user?.name,
+        email: user.email,
+        courseName: course?.courseName,
+        amount: order.amount,
+        currency: order.currency,
+        orderId: order.orderId,
+        paymentId: order.paymentId,
+        courseUrl,
+        purchasedAt: new Date().toLocaleString("en-IN"),
+      });
+    }
+  }
 
   res.json({ success: true, message: "Payment Successful" });
 });

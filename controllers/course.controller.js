@@ -9,21 +9,161 @@ import Comment from "../models/comment.model.js"
 import Review from "../models/review.model.js"
 import mongoose from "mongoose";
 
-//==================VIEW COURSE===================//
-export const viewCourse = wrapAsyncMiddleware(async (req, res) => {
-  const listCourse = await Course.find();
+const normalizeStringArray = (value) => {
+  if (!value) return [];
 
-  if (!listCourse || listCourse.length === 0) {
-    return res.status(400).json({
-      success: false,
-      message: "Sorry! No any course is created now",
-    });
+  if (Array.isArray(value)) {
+    return value
+      .flat()
+      .map((v) => String(v).trim())
+      .filter(Boolean);
   }
 
-  res.status(200).json({
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+
+    // JSON array string
+    if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        return Array.isArray(parsed)
+          ? parsed.map((v) => String(v).trim()).filter(Boolean)
+          : [];
+      } catch {
+        // fallback for loose arrays
+        const inner = trimmed.slice(1, -1).trim();
+        if (!inner) return [];
+        return inner
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .map((s) => s.replace(/^['"]|['"]$/g, ""))
+          .map((s) => s.trim())
+          .filter(Boolean);
+      }
+    }
+
+    // newline-separated or comma-separated
+    return trimmed
+      .split(/\r?\n|,/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+
+  return [];
+};
+
+const normalizeIdArray = (value) => {
+  if (!value) return [];
+
+  if (Array.isArray(value)) return value.flat().map(String);
+
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+
+    // JSON array string (supports normal JSON and loose formats)
+    if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        return Array.isArray(parsed) ? parsed.map(String) : [];
+      } catch {
+        // fallback for non-JSON arrays like: ['id1','id2']
+        const inner = trimmed.slice(1, -1).trim();
+        if (!inner) return [];
+        return inner
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .map((s) => s.replace(/^['"]|['"]$/g, ""))
+          .filter(Boolean);
+      }
+    }
+
+    // comma-separated
+    return trimmed
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+
+  return [];
+};
+
+//==================VIEW COURSE===================//
+export const viewCourse = wrapAsyncMiddleware(async (req, res) => {
+  const {
+    q,
+    type,
+    minPrice,
+    maxPrice,
+    page = 1,
+    limit = 12,
+    sort = "-createdAt",
+  } = req.query || {};
+
+  const escapeRegex = (value) =>
+    String(value).replace(/[.*+?^${}()|[\]\\]/g, (match) => "\\" + match);
+
+
+  const filter = {};
+
+  const query = String(q || "").trim();
+  if (query) {
+    const regex = new RegExp(escapeRegex(query), "i");
+    filter.$or = [{ courseName: regex }, { description: regex }];
+  }
+
+  const normalizedType = String(type || "").trim();
+  if (normalizedType === "Free" || normalizedType === "Premium") {
+    filter.courseType = normalizedType;
+  }
+
+  const minString = String(minPrice ?? "").trim();
+  const maxString = String(maxPrice ?? "").trim();
+  const min = minString === "" ? Number.NaN : Number(minString);
+  const max = maxString === "" ? Number.NaN : Number(maxString);
+
+  if (!Number.isNaN(min) || !Number.isNaN(max)) {
+    filter.coursePrice = {};
+    if (!Number.isNaN(min)) filter.coursePrice.$gte = min;
+    if (!Number.isNaN(max)) filter.coursePrice.$lte = max;
+  }
+
+  const pageNumber = Math.max(parseInt(page, 10) || 1, 1);
+  const limitNumber = Math.min(Math.max(parseInt(limit, 10) || 12, 1), 50);
+
+  const allowedSortFields = new Set(["createdAt", "coursePrice", "courseName"]);
+  const sortRaw = String(sort || "-createdAt").trim();
+  const sortDir = sortRaw.startsWith("-") ? -1 : 1;
+  const sortField =
+    (sortRaw.startsWith("-") ? sortRaw.slice(1) : sortRaw) || "createdAt";
+  const sortSpec = allowedSortFields.has(sortField)
+    ? { [sortField]: sortDir }
+    : { createdAt: -1 };
+
+  const total = await Course.countDocuments(filter);
+  const totalPages = total === 0 ? 0 : Math.ceil(total / limitNumber);
+
+  const courses = await Course.find(filter)
+    .sort(sortSpec)
+    .skip((pageNumber - 1) * limitNumber)
+    .limit(limitNumber);
+
+  return res.status(200).json({
     success: true,
-    message: "Course listed Successfully",
-    courses: listCourse,
+    message: courses.length ? "Course listed Successfully" : "No courses found",
+    courses,
+    meta: {
+      total,
+      page: pageNumber,
+      limit: limitNumber,
+      totalPages,
+      q: query || undefined,
+      type: normalizedType || undefined,
+      minPrice: Number.isNaN(min) ? undefined : min,
+      maxPrice: Number.isNaN(max) ? undefined : max,
+      sort: sortRaw || undefined,
+    },
   });
 });
 
@@ -32,10 +172,9 @@ export const ViewSingleCourse = wrapAsyncMiddleware(async (req, res) => {
   const { courseId } = req.params;
 
   // Populate subjects array
-  const listSingleCourse = await Course.findById(courseId).populate(
-    "subjects", 
-    "name"
-  );
+  const listSingleCourse = await Course.findById(courseId)
+    .populate("subjects", "name")
+    .populate("instructors", "name email avatar teacherExperience teacherSubjects teacherBio role");
 
   if (!listSingleCourse) {
     return res.status(404).json({
@@ -60,7 +199,19 @@ export const createCourse = wrapAsyncMiddleware(async (req, res) => {
     courseType,
     startDate,
     endDate,
+    description,
   } = req.body || {};
+
+  const learningOutcomesRaw =
+    req.body?.learningOutcomes ?? req.body?.["learningOutcomes[]"];
+  const courseIncludesRaw =
+    req.body?.courseIncludes ?? req.body?.["courseIncludes[]"];
+
+  const instructorIdsRaw =
+    req.body?.instructorIds ??
+    req.body?.instructors ??
+    req.body?.["instructorIds[]"] ??
+    req.body?.["instructors[]"];
 
   if (!courseName || !courseValidity || !startDate || !endDate) {
     return res.status(400).json({
@@ -80,6 +231,17 @@ export const createCourse = wrapAsyncMiddleware(async (req, res) => {
     });
   }
 
+  const instructors = normalizeIdArray(instructorIdsRaw).filter((id) =>
+    mongoose.Types.ObjectId.isValid(id)
+  );
+
+  if (instructors.length === 0) {
+    return res.status(400).json({
+      success: false,
+      message: "Please select at least one teacher for this course",
+    });
+  }
+
   const newCourse = new Course({
     courseName,
     coursePrice: courseType === "Free" ? 0 : coursePrice,
@@ -87,6 +249,10 @@ export const createCourse = wrapAsyncMiddleware(async (req, res) => {
     courseType,
     startDate,
     endDate,
+    instructors,
+    description: String(description || "").trim(),
+    learningOutcomes: normalizeStringArray(learningOutcomesRaw),
+    courseIncludes: normalizeStringArray(courseIncludesRaw),
     avatar: {
       public_id: "default_id",
       secure_url:
@@ -135,8 +301,26 @@ export const createCourse = wrapAsyncMiddleware(async (req, res) => {
 //=================UPDATE COURSE===================//
 export const updateCourse = wrapAsyncMiddleware(async (req, res) => {
   const { courseId } = req.params;
-  const { courseName, coursePrice,courseValidity, startDate, endDate,courseType } =
-    req.body || {};
+  const {
+    courseName,
+    coursePrice,
+    courseValidity,
+    startDate,
+    endDate,
+    courseType,
+    description,
+  } = req.body || {};
+
+  const learningOutcomesRaw =
+    req.body?.learningOutcomes ?? req.body?.["learningOutcomes[]"];
+  const courseIncludesRaw =
+    req.body?.courseIncludes ?? req.body?.["courseIncludes[]"];
+
+  const instructorIdsRaw =
+    req.body?.instructorIds ??
+    req.body?.instructors ??
+    req.body?.["instructorIds[]"] ??
+    req.body?.["instructors[]"];
 
   let course = await Course.findById(courseId);
 
@@ -151,9 +335,35 @@ export const updateCourse = wrapAsyncMiddleware(async (req, res) => {
   if (courseName) course.courseName = courseName;
   if (coursePrice) course.coursePrice = coursePrice;
   if (courseValidity) course.courseValidity = courseValidity;
-    if (startDate) course.startDate = startDate;
-      if (endDate) course.endDate = endDate;
-      if (courseType) course.courseType = courseType;
+  if (startDate) course.startDate = startDate;
+  if (endDate) course.endDate = endDate;
+  if (courseType) course.courseType = courseType;
+  if (description !== undefined) {
+    course.description = String(description || "").trim();
+  }
+
+  if (learningOutcomesRaw !== undefined) {
+    course.learningOutcomes = normalizeStringArray(learningOutcomesRaw);
+  }
+
+  if (courseIncludesRaw !== undefined) {
+    course.courseIncludes = normalizeStringArray(courseIncludesRaw);
+  }
+
+  if (instructorIdsRaw !== undefined) {
+    const instructors = normalizeIdArray(instructorIdsRaw).filter((id) =>
+      mongoose.Types.ObjectId.isValid(id)
+    );
+
+    if (instructors.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Please select at least one teacher for this course",
+      });
+    }
+
+    course.instructors = instructors;
+  }
 
   // If new image uploaded
   if (req.file) {

@@ -20,6 +20,12 @@ const courseSchema = new Schema(
     subjects: [
       { type: mongoose.Schema.Types.ObjectId, ref: "Subject", required: true },
     ],
+    instructors: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
+
+    // Course information (admin-managed)
+    description: { type: String, default: "" },
+    learningOutcomes: [{ type: String, trim: true }],
+    courseIncludes: [{ type: String, trim: true }],
     createdBy: {
       id: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
       name: { type: String },

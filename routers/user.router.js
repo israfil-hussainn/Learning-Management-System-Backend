@@ -1,5 +1,23 @@
 import { Router } from 'express';
-import {createUser, Login, userDetails,Logout, DeleteUser, forgotPassword, resetPassword, changePassword, addProfile, officialAccount,changeEmail, getUserRoleCounts, getUserByEmail, googleLogin, getTeacherDetails } from '../controllers/user.controller.js';
+import {
+  createUser,
+  Login,
+  userDetails,
+  Logout,
+  DeleteUser,
+  forgotPassword,
+  resetPassword,
+  changePassword,
+  addProfile,
+  officialAccount,
+  changeEmail,
+  getUserRoleCounts,
+  getUserByEmail,
+  googleLogin,
+  getTeacherDetails,
+  verifyEmail,
+  resendVerificationEmail,
+} from '../controllers/user.controller.js';
 import { isLoggedIn } from '../midleware/isLoggedIn.js';
 import upload from "../utils/cloudinary.js"
 import { authorizeRoles } from '../midleware/checkRole.js';
@@ -9,6 +27,10 @@ const router = Router();
 
 //for signup
 router.post('/signup', createUser);
+
+// verify email
+router.get("/verify-email/:token", verifyEmail);
+router.post("/resend-verification", resendVerificationEmail);
 
 //for Login
 router.post("/login", Login)
